@@ -70,7 +70,7 @@ jobs:
           KEY_1: ${{ secrets.GEMINI_API_KEY }}
           KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
-          ARCHITECT_MODEL: ${{ vars.GEMINI_ARCHITECT_MODEL || 'gemini/gemini-2.5-pro' }}
+          ARCHITECT_MODEL: ${{ vars.GEMINI_ARCHITECT_MODEL || 'gemini/gemini-2.5-flash' }}
           EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-2.5-flash' }}
           MODE: ${{ steps.ctx.outputs.mode }}
           ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
