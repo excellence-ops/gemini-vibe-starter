@@ -1,0 +1,181 @@
+name: Gemini Autonomous Coding Agent
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  agent-worker:
+    if: >
+      github.actor != 'github-actions[bot]' && (
+        (github.event_name == 'issues' && github.event.label.name == 'ai-build') ||
+        (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/gemini')) ||
+        (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '/gemini'))
+      )
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine Context (Issue vs PR)
+        id: ctx
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          IS_PR_COMMENT: ${{ github.event.issue.pull_request != null }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT_NAME" == "pull_request_review_comment" ]; then
+            echo "mode=pr" >> $GITHUB_OUTPUT
+            echo "target_num=$PR_NUM" >> $GITHUB_OUTPUT
+            gh pr checkout "$PR_NUM"
+          elif [ "$EVENT_NAME" == "issue_comment" ] && [ "$IS_PR_COMMENT" == "true" ]; then
+            echo "mode=pr" >> $GITHUB_OUTPUT
+            echo "target_num=$ISSUE_NUM" >> $GITHUB_OUTPUT
+            gh pr checkout "$ISSUE_NUM"
+          else
+            echo "mode=issue" >> $GITHUB_OUTPUT
+            echo "target_num=$ISSUE_NUM" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Acknowledge Trigger
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_NUM: ${{ steps.ctx.outputs.target_num }}
+        run: |
+          gh issue comment "$TARGET_NUM" --body "🤖 **Gemini Agent activated.** Analyzing repo map and architecting solution..."
+
+      - name: Set up Python & Aider
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Aider
+        run: pip install --upgrade aider-chat
+
+      - name: Run Gemini Architect & Editor (With Key Pooling)
+        env:
+          KEY_1: ${{ secrets.GEMINI_API_KEY }}
+          KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          ARCHITECT_MODEL: ${{ vars.GEMINI_ARCHITECT_MODEL || 'gemini/gemini-2.5-pro' }}
+          EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-2.5-flash' }}
+          MODE: ${{ steps.ctx.outputs.mode }}
+          ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
+          ISSUE_BODY: ${{ github.event.issue.body || github.event.pull_request.body }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          DIFF_PATH: ${{ github.event.comment.path }}
+          DIFF_HUNK: ${{ github.event.comment.diff_hunk }}
+        run: |
+          KEYS=()
+          [ -n "$KEY_1" ] && KEYS+=("$KEY_1")
+          [ -n "$KEY_2" ] && KEYS+=("$KEY_2")
+          [ -n "$KEY_3" ] && KEYS+=("$KEY_3")
+
+          if [ ${#KEYS[@]} -eq 0 ]; then
+            echo "Error: GEMINI_API_KEY secret missing."
+            exit 1
+          fi
+
+          SELECTED_KEY=${KEYS[$RANDOM % ${#KEYS[@]}]}
+          export GEMINI_API_KEY="$SELECTED_KEY"
+
+          if [ "$MODE" == "pr" ]; then
+            PROMPT="Apply the requested Pull Request review changes following AI_GUARDRAILS.md.
+            PR Title: $ISSUE_TITLE
+            Review Comment: $COMMENT_BODY
+            Target File (if inline): $DIFF_PATH
+            Code Context (if inline): $DIFF_HUNK"
+          else
+            PROMPT="Implement the requested task cleanly following AI_GUARDRAILS.md.
+            Issue Title: $ISSUE_TITLE
+            Description: $ISSUE_BODY
+            Additional Instructions: $COMMENT_BODY"
+          fi
+
+          aider \
+            --architect \
+            --model "$ARCHITECT_MODEL" \
+            --editor-model "$EDITOR_MODEL" \
+            --read AI_GUARDRAILS.md \
+            --yes-always \
+            --no-auto-commits \
+            --map-tokens 2048 \
+            --message "$PROMPT"
+
+      - name: Self-Healing Verification Loop
+        id: verify
+        continue-on-error: true
+        env:
+          TEST_CMD: ${{ vars.TEST_COMMAND || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-2.5-flash' }}
+        run: |
+          if [ -z "$TEST_CMD" ]; then
+            echo "No TEST_COMMAND configured. Skipping verification."
+            exit 0
+          fi
+
+          if ! eval "$TEST_CMD" > test_output.log 2>&1; then
+            echo "Tests failed. Triggering 1 surgical self-healing pass..."
+            ERROR_TRACE=$(tail -n 80 test_output.log)
+            aider \
+              --model "$EDITOR_MODEL" \
+              --yes-always \
+              --no-auto-commits \
+              --message "Tests failed with this error. Fix only the broken logic:\n\n$ERROR_TRACE"
+            eval "$TEST_CMD"
+          fi
+
+      - name: Commit, Push & Open/Update PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ steps.ctx.outputs.mode }}
+          TARGET_NUM: ${{ steps.ctx.outputs.target_num }}
+          ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
+          TEST_STATUS: ${{ steps.verify.outcome }}
+        run: |
+          if [[ -z $(git status -s) ]]; then
+            gh issue comment "$TARGET_NUM" --body "⚠️ Agent ran but no code changes were needed or generated."
+            exit 0
+          fi
+
+          rm -f test_output.log .aider*
+          git config user.name "Gemini Vibe Agent"
+          git config user.email "gemini-agent@users.noreply.github.com"
+
+          if [ "$MODE" == "pr" ]; then
+            git add -A
+            git commit -m "fix: address review feedback on #${TARGET_NUM}"
+            git push
+            gh issue comment "$TARGET_NUM" --body "✅ Review feedback applied and pushed to this PR branch."
+          else
+            BRANCH_NAME="ai/issue-${TARGET_NUM}-$(date +%s)"
+            git checkout -b "$BRANCH_NAME"
+            git add -A
+            git commit -m "feat: resolve #${TARGET_NUM} - ${ISSUE_TITLE}"
+            git push origin "$BRANCH_NAME"
+
+            if [ "$TEST_STATUS" == "failure" ]; then
+              gh pr create \
+                --title "[Draft - Needs Review] Fix #${TARGET_NUM}: ${ISSUE_TITLE}" \
+                --body "Automated implementation for #${TARGET_NUM}. ⚠️ **Self-healing tests did not fully pass—human review required.**" \
+                --draft
+            else
+              gh pr create \
+                --title "Fix #${TARGET_NUM}: ${ISSUE_TITLE}" \
+                --body "Autonomous implementation for #${TARGET_NUM} powered by Gemini Free Tier Agent. Closes #${TARGET_NUM}."
+            fi
+          fi
