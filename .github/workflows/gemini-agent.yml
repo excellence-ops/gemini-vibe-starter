@@ -147,12 +147,12 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
           TEST_STATUS: ${{ steps.verify.outcome }}
         run: |
+          rm -rf test_output.log .aider*
+
           if [[ -z $(git status -s) ]]; then
             gh issue comment "$TARGET_NUM" --body "⚠️ Agent ran but no code changes were needed or generated."
             exit 0
           fi
-
-          rm -f test_output.log .aider*
           git config user.name "Gemini Vibe Agent"
           git config user.email "gemini-agent@users.noreply.github.com"
 
