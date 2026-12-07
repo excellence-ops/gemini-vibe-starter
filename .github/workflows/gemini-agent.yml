@@ -70,8 +70,8 @@ jobs:
           KEY_1: ${{ secrets.GEMINI_API_KEY }}
           KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
-          ARCHITECT_MODEL: ${{ vars.GEMINI_ARCHITECT_MODEL || 'gemini/gemini-2.5-flash' }}
-          EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-2.5-flash' }}
+          ARCHITECT_MODEL: ${{ vars.GEMINI_ARCHITECT_MODEL || 'gemini/gemini-3.5-flash-lite' }}
+          EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-3.5-flash-lite' }}
           MODE: ${{ steps.ctx.outputs.mode }}
           ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
           ISSUE_BODY: ${{ github.event.issue.body || github.event.pull_request.body }}
@@ -147,7 +147,7 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
           TEST_STATUS: ${{ steps.verify.outcome }}
         run: |
-          rm -rf test_output.log .aider*
+          rm -rf test_output.log .aider.tags* .aider.chat* .aider.input*
 
           if [[ -z $(git status -s) ]]; then
             gh issue comment "$TARGET_NUM" --body "⚠️ Agent ran but no code changes were needed or generated."
