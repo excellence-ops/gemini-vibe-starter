@@ -17,7 +17,7 @@ def scan_repo():
     repo_root = Path(__file__).resolve().parent.parent
     extension_counts = {}
     missing_files = []
-    total_files = 0
+    total_files = []
 
     # Count extensions and total files
     for root, dirs, files in os.walk(repo_root):
@@ -29,7 +29,7 @@ def scan_repo():
             continue
 
         for file in files:
-            total_files += 1
+            total_files.append(file)
             file_path = root_path / file
             ext = file_path.suffix.lower() if file_path.suffix else "no_extension"
             extension_counts[ext] = extension_counts.get(ext, 0) + 1
@@ -44,7 +44,7 @@ def scan_repo():
 
     summary = {
         "status": "ok" if all_present else "failed",
-        "total_files": total_files,
+        "total_files": len(total_files),
         "extensions": dict(sorted(extension_counts.items())),
         "core_files_present": all_present,
         "missing_files": missing_files
@@ -57,5 +57,9 @@ def scan_repo():
     else:
         sys.exit(0)
 
-if __name__ == "__main__":
+def main():
+    """Scan the repository and output its health summary."""
     scan_repo()
+
+if __name__ == "__main__":
+    main()
