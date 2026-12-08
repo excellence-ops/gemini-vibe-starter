@@ -7,17 +7,19 @@ from pathlib import Path
 CORE_FILES = [
     Path(".github/workflows/gemini-agent.yml"),
     Path(".aider.conf.yml"),
-    Path("AI_GUARDRAILS.md")
+    Path("AI_GUARDRAILS.md"),
+    Path("README.md")
 ]
 
-IGNORED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules", ".aider.tags.cache.v1"}
+IGNORED_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules", ".aider.tags.cache.v1", ".aider.tags.cache.v4", ".venv"}
 
 def scan_repo():
     repo_root = Path(__file__).resolve().parent.parent
     extension_counts = {}
     missing_files = []
+    total_files = 0
 
-    # Count extensions
+    # Count extensions and total files
     for root, dirs, files in os.walk(repo_root):
         # Modify dirs in-place to skip ignored directories
         dirs[:] = [d for d in dirs if d not in IGNORED_DIRS]
@@ -27,6 +29,7 @@ def scan_repo():
             continue
 
         for file in files:
+            total_files += 1
             file_path = root_path / file
             ext = file_path.suffix.lower() if file_path.suffix else "no_extension"
             extension_counts[ext] = extension_counts.get(ext, 0) + 1
@@ -40,6 +43,8 @@ def scan_repo():
     all_present = len(missing_files) == 0
 
     summary = {
+        "status": "ok" if all_present else "failed",
+        "total_files": total_files,
         "extensions": dict(sorted(extension_counts.items())),
         "core_files_present": all_present,
         "missing_files": missing_files
