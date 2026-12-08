@@ -121,7 +121,7 @@ jobs:
         env:
           TEST_CMD: ${{ vars.TEST_COMMAND || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-2.5-flash' }}
+          EDITOR_MODEL: ${{ vars.GEMINI_EDITOR_MODEL || 'gemini/gemini-3.5-flash' }}
         run: |
           if [ -z "$TEST_CMD" ]; then
             echo "No TEST_COMMAND configured. Skipping verification."
